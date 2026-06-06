@@ -21,9 +21,6 @@ import meteordevelopment.meteorclient.systems.modules.Modules;
 import meteordevelopment.meteorclient.systems.modules.render.*;
 import meteordevelopment.meteorclient.systems.modules.world.Ambience;
 import meteordevelopment.meteorclient.utils.OutlineRenderCommandQueue;
-import meteordevelopment.meteorclient.utils.render.NoopImmediateVertexConsumerProvider;
-import meteordevelopment.meteorclient.utils.render.NoopOutlineVertexConsumerProvider;
-import meteordevelopment.meteorclient.utils.render.WrapperImmediateVertexConsumerProvider;
 import meteordevelopment.meteorclient.utils.render.color.Color;
 import meteordevelopment.meteorclient.utils.render.postprocess.EntityShader;
 import meteordevelopment.meteorclient.utils.render.postprocess.PostProcessShaders;
@@ -80,11 +77,6 @@ public abstract class LevelRendererMixin implements ILevelRenderer {
         if (Modules.get().isActive(BlockSelection.class)) ci.cancel();
     }
 
-    @ModifyArg(method = "update", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;cullTerrain(Lnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/culling/Frustum;Z)V"))
-    private boolean update$cullTerraion$modifySpectator(boolean spectator) {
-        return Modules.get().isActive(Freecam.class) || spectator;
-    }
-
     // No Render
 
     @WrapWithCondition(method = "extractLevel", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/WeatherEffectRenderer;extractRenderState(Lnet/minecraft/world/level/Level;IFLnet/minecraft/world/phys/Vec3;Lnet/minecraft/client/renderer/state/level/WeatherRenderState;)V"))
@@ -124,23 +116,17 @@ public abstract class LevelRendererMixin implements ILevelRenderer {
     private final OutlineRenderCommandQueue outlineRenderCommandQueue = new OutlineRenderCommandQueue();
 
     @Unique
-    private MultiBufferSource provider;
-
-    @Unique
     private FeatureRenderDispatcher renderDispatcher;
 
     @Inject(method = "submitEntities", at = @At("TAIL"))
     private void onSubmitEntities(PoseStack poseStack, LevelRenderState levelRenderState, SubmitNodeCollector output, CallbackInfo ci) {
         if (renderDispatcher == null) {
             renderDispatcher = new FeatureRenderDispatcher(
-                outlineRenderCommandQueue,
+                renderBuffers,
                 mc.getModelManager(),
-                new WrapperImmediateVertexConsumerProvider(() -> provider),
                 mc.getAtlasManager(),
-                NoopOutlineVertexConsumerProvider.INSTANCE,
-                NoopImmediateVertexConsumerProvider.INSTANCE,
                 mc.font,
-                mc.gameRenderer.getGameRenderState()
+                mc.gameRenderer.gameRenderState()
             );
         }
 
@@ -178,12 +164,8 @@ public abstract class LevelRendererMixin implements ILevelRenderer {
             return;
 
         meteor$pushEntityOutlineFramebuffer(shader.framebuffer);
-        provider = shader.vertexConsumerProvider;
-
-        renderDispatcher.renderAllFeatures();
-        outlineRenderCommandQueue.endFrame();
-
-        provider = null;
+        renderDispatcher.renderAllFeatures(outlineRenderCommandQueue);
+        outlineRenderCommandQueue.submitsPerOrder.clear();
         meteor$popEntityOutlineFramebuffer();
     }
 
@@ -233,6 +215,9 @@ public abstract class LevelRendererMixin implements ILevelRenderer {
     @Shadow
     @Final
     private EntityRenderDispatcher entityRenderDispatcher;
+    @Shadow
+    @Final
+    private RenderBuffers renderBuffers;
     @Shadow
     @Final
     private LevelRenderState levelRenderState;
